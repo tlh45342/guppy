@@ -290,3 +290,12 @@ version:
 	guppy version
 
 -include $(DEPS)
+
+# Build a Linux Debian package in an isolated source tree.
+.PHONY: deb
+deb:
+ifeq ($(IS_WINDOWS),1)
+	wsl --cd "$(CURDIR)" -- python3 packaging/debian/build.py --source .
+else
+	$(PYTHON) packaging/debian/build.py --source .
+endif
