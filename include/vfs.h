@@ -130,6 +130,7 @@ typedef struct inode_ops {
     int   (*mkdir)(struct inode* dir, const char *name, uint32_t mode);
     int   (*mknod)(struct inode* dir, const char *name, uint32_t mode, uint32_t major, uint32_t minor);
     int   (*rmdir)(struct inode* dir, const char *name);
+    int   (*link)(struct inode* dir, const char *name, struct inode* target);
     int   (*unlink)(struct inode* dir, const char *name);
     int   (*rename)(struct inode* odir, const char *on,
                     struct inode* ndir, const char *nn);
@@ -223,6 +224,9 @@ ssize_t vfs_read(struct file *f, void *buf, size_t n);
 ssize_t vfs_write(struct file *f, const void *buf, size_t n);
 int     vfs_mkdir(const char *path, unsigned mode);
 int     vfs_mknod(const char *path, uint32_t mode, uint32_t major, uint32_t minor);
+int vfs_link(const char *oldpath,const char *newpath);
+int vfs_rename(const char *oldpath,const char *newpath);
+int vfs_rmdir(const char *path);
 int     vfs_unlink(const char *path);
 int     vfs_symlink(const char *target, const char *linkpath);
 int     vfs_readlink(const char *path, char *buf, size_t bufsz);

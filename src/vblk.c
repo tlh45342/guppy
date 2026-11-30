@@ -83,6 +83,7 @@ bool vblk_read_bytes(vblk_t *dev, uint64_t off, uint32_t len, void *dst) {
     uint64_t abs_off = dev->lba_start * (uint64_t)LSEC + off;
     const char *key = vblk_backing_key(dev);
     if (!diskio_pread(key, abs_off, dst, len)) {
+        ++dev->io_errors;
         fprintf(stderr, "vblk: read failed on %s @+%" PRIu64 " (%u bytes)\n", key, abs_off, len);
         return false;
     }
@@ -96,6 +97,7 @@ bool vblk_write_bytes(vblk_t *dev, uint64_t off, uint32_t len, const void *src) 
     uint64_t abs_off = dev->lba_start * (uint64_t)LSEC + off;
     const char *key = vblk_backing_key(dev);
     if (!diskio_pwrite(key, abs_off, src, len)) {
+        ++dev->io_errors;
         fprintf(stderr, "vblk: write failed on %s @+%" PRIu64 " (%u bytes)\n", key, abs_off, len);
         return false;
     }
@@ -143,7 +145,8 @@ uint64_t vblk_size_bytes(vblk_t *dev) {
 
 bool vblk_flush(vblk_t *dev) {
     if (!dev) return false;
-    return diskio_flush(vblk_backing_key(dev));
+    if (!diskio_flush(vblk_backing_key(dev))) { ++dev->io_errors; return false; }
+    return true;
 }
 
 bool vblk_resolve_to_base(const char *name, char *key_out, size_t key_sz,

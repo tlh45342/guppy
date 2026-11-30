@@ -1,0 +1,9 @@
+use -i independent.img /dev/a
+mount -t ntfs -o ro /dev/a /mnt/a
+ls -la /mnt/a
+stat /mnt/a/hello.txt
+cat /mnt/a/hello.txt
+lget /mnt/a/hello.txt independent-hello.txt
+stat /mnt/a/large.bin
+lget /mnt/a/large.bin independent-large.bin
+umount /mnt/a

@@ -1,4 +1,4 @@
-// src/vfs.c — VFS registry + single mount table + path router
+﻿// src/vfs.c â€” VFS registry + single mount table + path router
 
 #include <stdio.h>
 #include <string.h>
@@ -294,6 +294,7 @@ static int vfs_resolve_path_ex(const char *path, path_res_t *out, bool follow_fi
             if (rc != 0) return -1;
 
             if (!next) {
+                if (!is_final) return -1;
                 out->dir = cur;
                 out->node = NULL;
                 out->mnt = mnt;
@@ -387,6 +388,12 @@ int vfs_mount_dev(const char *fstype,
     char mp[VFS_PATH_MAX];
     vfs_normalize_path(mountpoint, mp, sizeof mp);
 
+    /* Experimental writable SVFS requires exclusive mounted access. */
+    for (int i=0;i<g_mnt_n;++i) {
+        if (!strcmp(g_mnt[i].fstype,"svfs") &&
+            !(g_mnt[i].sb->s_flags & VFS_SB_RDONLY)) return -1;
+    }
+
     /* deny duplicate mountpoint */
     for (int i = 0; i < g_mnt_n; ++i) {
         if (strcmp(g_mnt[i].mp, mp) == 0) {
@@ -422,7 +429,7 @@ int vfs_mount_dev(const char *fstype,
     snprintf(m->src,    sizeof m->src,    "%s", src);
     snprintf(m->fstype, sizeof m->fstype, "%s", fstype);
 
-    /* if caller didn’t pass opts, reflect readonly flag */
+    /* if caller didnâ€™t pass opts, reflect readonly flag */
     const bool ro = (sb->s_flags & VFS_SB_RDONLY) != 0;
     snprintf(m->opts, sizeof m->opts, "%s", (opts && *opts) ? opts : (ro ? "ro" : "rw"));
 
@@ -602,6 +609,21 @@ int vfs_symlink(const char *target, const char *linkpath) {
     return r.dir->i_op->symlink(r.dir, r.leaf, target);
 }
 
+int vfs_link(const char *a,const char *b) {
+    path_res_t x,y;
+    if(vfs_resolve_path_nofinal(a,&x)||vfs_resolve_path_nofinal(b,&y)||!x.node||!y.dir||y.node||!y.leaf[0]||x.node->i_sb!=y.dir->i_sb||!y.dir->i_op||!y.dir->i_op->link) return -1;
+    return y.dir->i_op->link(y.dir,y.leaf,x.node);
+}
+int vfs_rename(const char *a,const char *b) {
+    path_res_t x,y;
+    if(vfs_resolve_path_nofinal(a,&x)||vfs_resolve_path_nofinal(b,&y)||!x.node||!x.dir||!y.dir||y.node||!x.leaf[0]||!y.leaf[0]||x.dir->i_sb!=y.dir->i_sb||!x.dir->i_op||!x.dir->i_op->rename) return -1;
+    return x.dir->i_op->rename(x.dir,x.leaf,y.dir,y.leaf);
+}
+int vfs_rmdir(const char *a) {
+    path_res_t x;
+    if(vfs_resolve_path_nofinal(a,&x)||!x.node||!x.dir||!x.leaf[0]||!VFS_S_ISDIR(x.node->i_mode)||!x.dir->i_op||!x.dir->i_op->rmdir) return -1;
+    return x.dir->i_op->rmdir(x.dir,x.leaf);
+}
 int vfs_unlink(const char *path) {
     path_res_t r;
 
@@ -667,6 +689,7 @@ extern const filesystem_type_t VFS_FAT;
 extern const filesystem_type_t VFS_VFAT;
 extern const filesystem_type_t VFS_NTFS;
 extern const filesystem_type_t VFS_ISO9660;
+extern const filesystem_type_t VFS_SVFS;
 
 int vfs_init(void) {
     (void)vfs_register(&VFS_EXT2);
@@ -674,6 +697,7 @@ int vfs_init(void) {
     (void)vfs_register(&VFS_VFAT);
     (void)vfs_register(&VFS_NTFS);
     (void)vfs_register(&VFS_ISO9660);
+    (void)vfs_register(&VFS_SVFS);
     return 0;
 }
 
@@ -708,4 +732,5 @@ ssize_t vfs_getdents64(struct file *f, void *buf, size_t bytes)
 
     return n;
 }
+
 

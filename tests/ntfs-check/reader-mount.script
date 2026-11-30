@@ -1,0 +1,7 @@
+use -i ntfs-check.img /dev/a
+partscan /dev/a
+mount -t ntfs -o ro /dev/a1 /mnt/a
+mount
+ls -la /mnt/a
+stat /mnt/a
+umount /mnt/a

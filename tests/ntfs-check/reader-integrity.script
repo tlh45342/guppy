@@ -1,0 +1,11 @@
+use -i ntfs-check.img /dev/a
+partscan /dev/a
+mount -t ntfs -o ro /dev/a1 /mnt/a
+cd /mnt/a
+pwd
+ls -la
+stat /mnt/a/$Volume
+lget /mnt/a/$Bitmap reader-bitmap.bin
+lget /mnt/a/$MFT reader-mft.bin
+lget /mnt/a/$Volume reader-volume.bin
+umount /mnt/a

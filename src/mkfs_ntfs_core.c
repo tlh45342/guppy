@@ -16,6 +16,7 @@
 #define NTFS_ATTR_VOLUME_INFORMATION   0x70u
 #define NTFS_ATTR_DATA                 0x80u
 #define NTFS_ATTR_INDEX_ROOT           0x90u
+#define NTFS_ATTR_BITMAP 0xB0u
 #define NTFS_ATTR_END                  0xFFFFFFFFu
 #define NTFS_FILE_IN_USE               0x0001u
 #define NTFS_FILE_DIRECTORY            0x0002u
@@ -221,7 +222,8 @@ static bool ntfs_record_init(ntfs_record_builder_t *b, const layout_t *L,
 static bool ntfs_record_add_resident_attr(ntfs_record_builder_t *b, uint32_t type,
                                           const void *value, uint32_t value_len)
 {
-    const uint16_t value_ofs = (uint16_t)sizeof(ntfs_resident_attr_t);
+    const bool i30 = type == NTFS_ATTR_INDEX_ROOT;
+    const uint16_t value_ofs = (uint16_t)sizeof(ntfs_resident_attr_t) + (i30 ? 8 : 0);
     uint32_t raw_len = (uint32_t)value_ofs + value_len;
     uint32_t attr_len = (raw_len + 7u) & ~7u;
     if ((uint32_t)b->attr_cursor + attr_len + 8u > b->rec_bytes) return false;
@@ -233,8 +235,10 @@ static bool ntfs_record_add_resident_attr(ntfs_record_builder_t *b, uint32_t typ
     a.attr_id = b->next_attr_id++;
     a.value_len = value_len;
     a.value_ofs = value_ofs;
+    if (i30) { a.name_len = 4; a.name_ofs = sizeof a; }
 
     memcpy(b->buf + b->attr_cursor, &a, sizeof a);
+    if (i30) memcpy(b->buf + b->attr_cursor + sizeof a, "$\0I\0" "3\0" "0\0", 8);
     if (value_len) memcpy(b->buf + b->attr_cursor + value_ofs, value, value_len);
     b->attr_cursor = (uint16_t)(b->attr_cursor + attr_len);
     return true;
@@ -245,7 +249,7 @@ static size_t ntfs_encode_single_run(uint8_t *out, size_t cap, uint64_t clusters
     if (!out || cap < 4 || clusters == 0 || lcn_delta < 0) return 0;
     unsigned len_bytes = 1, off_bytes = 1;
     while (len_bytes < 8 && (clusters >> (len_bytes * 8u)) != 0) ++len_bytes;
-    while (off_bytes < 8 && ((uint64_t)lcn_delta >> (off_bytes * 8u)) != 0) ++off_bytes;
+    while (off_bytes < 8 && ((uint64_t)lcn_delta >> (off_bytes * 8u - 1u)) != 0) ++off_bytes;
     if (1u + len_bytes + off_bytes + 1u > cap) return 0;
     out[0] = (uint8_t)((off_bytes << 4) | len_bytes);
     for (unsigned i=0; i<len_bytes; ++i) out[1+i] = (uint8_t)(clusters >> (i*8u));
@@ -450,6 +454,11 @@ static bool write_metadata_record(FILE *f, const layout_t *L, uint64_t byte_off,
     if (rec_no == 8 && !ntfs_record_add_empty_data(&b)) return false;
     if (add_data && !ntfs_record_add_nonresident_data(&b, data_lcn, data_clusters,
                                                        data_alloc, data_size, data_size)) return false;
+    if (rec_no == 0) {
+        /* Records 0..8 are in use; remaining seed records are free. */
+        const uint8_t bitmap[8] = {0xff, 0x01};
+        if (!ntfs_record_add_resident_attr(&b, NTFS_ATTR_BITMAP, bitmap, sizeof bitmap)) return false;
+    }
     if (index_entries && !ntfs_record_add_index_root(&b, L, index_entries, index_count)) return false;
     if (!ntfs_record_finish(&b)) return false;
     if (fseek(f, (long)byte_off, SEEK_SET) != 0) return false;
@@ -487,7 +496,9 @@ int mkfs_ntfs_core(const mkfs_ntfs_opts_t *opt){
     layout_t L;
     plan_layout(opt, totsec, &L);
 
-    write_boot_sector(f, &L, opt);
+    if (L.bps > 1024 || !L.spc || L.spc > 128 || (L.spc & (L.spc-1)) || L.bytes_per_cluster != 4096 || bytes_total % bps) {
+        fclose(f); fprintf(stderr,"mkfs.ntfs(core): unsupported formatter geometry\n"); return 3;
+    }
 
     const uint32_t mft_seed_records = 16;
     const uint32_t mftmirr_records = 4;
@@ -502,12 +513,13 @@ int mkfs_ntfs_core(const mkfs_ntfs_opts_t *opt){
     const uint64_t logfile_lcn = attrdef_lcn + attrdef_clusters;
     const uint64_t logfile_clusters = 16; /* structural seed; restart pages come in hardening */
     const uint64_t boot_clusters = 2;     /* $Boot exposes the first 8192 bytes */
-    if (total_clusters == 0 || L.mft_lcn + mft_clusters > L.mftmirr_lcn ||
+    if (total_clusters == 0 || L.mft_lcn < boot_clusters || L.mft_lcn >= total_clusters || L.mftmirr_lcn >= total_clusters || mft_clusters > L.mftmirr_lcn || L.mft_lcn > L.mftmirr_lcn-mft_clusters ||
         logfile_lcn + logfile_clusters >= total_clusters) {
         fclose(f);
         fprintf(stderr, "mkfs.ntfs(core): metadata layout does not fit volume\n");
         return 3;
     }
+    write_boot_sector(f, &L, opt);
     uint64_t mft_byte_off = (L.lba_off * (uint64_t)L.bps) +
                             (L.mft_lcn * (uint64_t)L.bytes_per_cluster);
     uint64_t mftmirr_byte_off = (L.lba_off * (uint64_t)L.bps) +

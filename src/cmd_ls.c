@@ -1,4 +1,4 @@
-// src/cmd_ls.c — list directory via VFS getdents64
+﻿// src/cmd_ls.c â€” list directory via VFS getdents64
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -113,11 +113,11 @@ int cmd_ls(int argc, char **argv)
                     char modebuf[11];
                     char sizebuf[32];
                     char when[20];
-                    const char *owner = "-";
-                    const char *group = "-";
+                    char owner[16];
+                    char group[16];
                     struct tm *tm;
 
-                    fmt_mode(st.st_mode, modebuf);
+                    snprintf(owner,sizeof owner,"%u",(unsigned)st.st_uid); snprintf(group,sizeof group,"%u",(unsigned)st.st_gid); fmt_mode(st.st_mode, modebuf);
                     fmt_size(st.st_size, human, sizebuf, sizeof sizebuf);
 
                     tm = localtime(&st.st_mtime);
@@ -125,7 +125,7 @@ int cmd_ls(int argc, char **argv)
                     else strcpy(when, "-");
 
                     app_printf("%s %2u %8s %8s %10s %s %s\n",
-                           modebuf, 1u, owner, group,
+                           modebuf, (unsigned)st.st_nlink, owner, group,
                            sizebuf, when, name);
                 } else {
                     char t = (de->d_type == VFS_DT_DIR) ? 'd'
@@ -143,3 +143,4 @@ int cmd_ls(int argc, char **argv)
     vfs_close(df);
     return 0;
 }
+

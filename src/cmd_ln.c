@@ -6,6 +6,7 @@
 
 int cmd_ln(int argc, char **argv)
 {
+    if (argc == 3) return vfs_link(argv[1],argv[2]) ? 1 : 0;
     if (argc != 4 || strcmp(argv[1], "-s") != 0) {
         guppy_eprintf("usage: ln -s <target> <link>\n");
         return 2;

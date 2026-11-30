@@ -18,6 +18,7 @@ typedef struct vblk {
     uint64_t lba_size;
     uint32_t block_bytes;
     bool     ro;
+    uint64_t io_errors; /* backend failures, not argument errors */
 } vblk_t;
 
 extern vblk_t g_vblk[];

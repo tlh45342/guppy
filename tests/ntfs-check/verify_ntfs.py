@@ -19,6 +19,7 @@ ATTR_VOLUME_NAME = 0x60
 ATTR_VOLUME_INFORMATION = 0x70
 ATTR_DATA = 0x80
 ATTR_INDEX_ROOT = 0x90
+ATTR_BITMAP = 0xB0
 ATTR_END = 0xFFFFFFFF
 FILE_IN_USE = 0x0001
 FILE_DIRECTORY = 0x0002
@@ -171,8 +172,14 @@ def parse_attributes(restored: bytes, recno: int, attr_ofs: int, used: int) -> l
         require(length >= 24 and length % 8 == 0,
                 f"MFT record {recno}: invalid attribute length {length}")
         require(off + length <= used, f"MFT record {recno}: attribute extends past used bytes")
-        require(name_len == 0 and name_ofs == 0,
-                f"MFT record {recno}: unexpected named attribute in format seed")
+        if atype == ATTR_INDEX_ROOT:
+            require(name_len == 4 and name_ofs >= 24 and name_ofs + 8 <= length,
+                    f"MFT record {recno}: missing index name")
+            require(restored[off + name_ofs:off + name_ofs + 8] == "$I30".encode("utf-16le"),
+                    f"MFT record {recno}: wrong index name")
+        else:
+            require(name_len == 0 and name_ofs == 0,
+                    f"MFT record {recno}: unexpected named attribute in format seed")
         require(attr_id not in seen_ids, f"MFT record {recno}: duplicate attribute id {attr_id}")
         seen_ids.add(attr_id)
         item = {"type": atype, "length": length, "flags": flags, "id": attr_id,
@@ -183,6 +190,8 @@ def parse_attributes(restored: bytes, recno: int, attr_ofs: int, used: int) -> l
             value_ofs = u16(restored, off + 20)
             require(value_ofs >= 24 and value_ofs + value_len <= length,
                     f"MFT record {recno}: resident value outside attribute")
+            require(not name_len or name_ofs + name_len * 2 <= value_ofs,
+                    f"MFT record {recno}: attribute name overlaps value")
             item["value"] = restored[off + value_ofs: off + value_ofs + value_len]
         else:
             require(nonresident == 1 and length >= 64,
@@ -323,6 +332,8 @@ def check_file_record(raw: bytes, recno: int, sector_bytes: int,
         expected_types.extend([ATTR_VOLUME_NAME, ATTR_VOLUME_INFORMATION])
     if recno in (0, 1, 2, 4, 6, 7, 8):
         expected_types.append(ATTR_DATA)
+    if recno == 0:
+        expected_types.append(ATTR_BITMAP)
     if recno == 5:
         expected_types.append(ATTR_INDEX_ROOT)
     require(types == expected_types,
@@ -472,7 +483,18 @@ def check_image(path: Path, quiet: bool = False) -> dict[str, int]:
                     f"$MFTMirr record {recno} does not match $MFT")
 
         # Pass 3: independently decode the nonresident $DATA mappings.
-        mft_data = mft_attrs[0][-1]
+        mft_data = mft_attrs[0][-2]
+        allocation = mft_attrs[0][-1]
+        require(allocation["type"] == ATTR_BITMAP and not allocation["nonresident"], "missing resident MFT bitmap")
+        bits = allocation["value"]
+        count = mft_data["data_size"] // record_bytes
+        require(len(bits)*8 >= count, "MFT bitmap too short")
+        for n in range(count):
+            f.seek(mft_off + n * record_bytes)
+            raw = f.read(record_bytes)
+            used = raw[:4] == b"FILE" and bool(u16(raw,22) & FILE_IN_USE)
+            require(bitmap_allocated(bits,n) == used, f"MFT bitmap mismatch at record {n}")
+        require(not any(bitmap_allocated(bits,n) for n in range(count,len(bits)*8)), "MFT bitmap has out-of-range allocations")
         mirror_data = mft_attrs[1][-1]
         bitmap_data = mft_attrs[6][-1]
         require(mft_data["type"] == ATTR_DATA and mft_data["nonresident"], "$MFT $DATA is not nonresident")
@@ -518,6 +540,7 @@ def check_image(path: Path, quiet: bool = False) -> dict[str, int]:
         print("NTFS root $INDEX_ROOT namespace: PASS")
         print("NTFS core $Volume/$AttrDef/$LogFile/$Boot/$BadClus semantics: PASS")
         print("NTFS nonresident $DATA runlists: PASS")
+        print("NTFS $MFT::$BITMAP record allocation cross-check: PASS")
         print("NTFS $Bitmap allocation cross-check: PASS")
         print("NTFS $MFTMirr records 0-3 USA/fixups: PASS")
         print("NTFS $MFT/$MFTMirr logical mirror comparison: PASS")

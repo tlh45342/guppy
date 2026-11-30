@@ -1,6 +1,8 @@
 # Guppy
 
-**Current version: 0.0.48** (build 25)
+**Current version: 0.0.48** (README checkpoint: build 55)
+
+Run `guppy version` for the installed executable's exact build number.
 
 **Guppy** is a portable, scriptable environment for constructing, inspecting,
 and manipulating offline disk and system images. It is written in C and treats
@@ -12,7 +14,8 @@ account state, install Debian packages into a target filesystem, and inspect
 the resulting disk without requiring the host operating system to mount the
 guest filesystem.
 
-Current development is focused heavily on bootable system-image construction.
+Current development focuses on bootable system-image construction, filesystem
+verification, and forensic analysis of offline disk images.
 
 ---
 
@@ -126,6 +129,10 @@ bringing together.
 
 ---
 
+## Command Reference
+
+See [COMMANDS.md](docs/COMMANDS.md) for registered commands, syntax, safety notes and examples.
+
 ## Current Highlights
 
 - Scriptable REPL and `do` script execution.
@@ -147,15 +154,16 @@ bringing together.
 - Offline `useradd` and `passwd` support for a mounted target root.
 - Debian `.deb` inspection and offline `pkg install` support, including
   TAR/XZ payload extraction and dpkg-style state recording.
-- NEW 10/25/2026 - Embedded XZ decoding through XZ Embedded; no external `xz` executable is
-  required for the supported package path.
-- Runtime-selectable debugging.
-- A growing scripted regression suite; the 0.0.44 development checkpoint has
-  17 default regression groups after introduction of `diskq`.
-- NEW - fsck.ext2 ~ 10/25/2026 - BASIC (read only)
-- NEW - dpkg-build 10/25/2026 - so we can build .deb files
-- NEW - tar 10/25/2026
-- NEW - ar 10/25/2026
+- Embedded XZ decoding for supported package extraction.
+- Read-only `fsck.ext2` consistency checking.
+- Archive and package-building commands: `tar`, `ar`, and `dpkg-deb --build`.
+- Explicit `local:` host paths and independent host working-directory commands
+  (`lcd`, `lpwd`).
+- Bounded `dd` transfers between host files and registered virtual block
+  devices, including boot-block installation.
+- Historical UNIX V5-compatible SVFS formatting and read-only VFS mounting.
+- SVFS inode, block, pathname, and consistency inspection tools.
+- Runtime-selectable debugging and a growing scripted regression suite.
 
 More detailed implementation notes have moved to the `docs/` directory so the
 README can remain an introduction rather than becoming the entire manual.
@@ -255,7 +263,85 @@ ISO9660 is read-only. Rock Ridge/SUSP support currently includes `SP`, `NM`,
 FAT/VFAT formatting exists, but FAT/VFAT mounting is not currently a completed
 feature.
 
+### Historical UNIX V5 filesystem (SVFS)
+
+SVFS targets the historical UNIX V5 on-disk layout used by PDP-11 RK05 images:
+512-byte blocks, 32-byte inodes, 14-byte filenames, chained free-block lists,
+and eight single-indirect address slots for large files.
+
+`mkfs.svfs` creates a filesystem on a registered virtual block device.
+The default uses the available device capacity; `--blocks 4000` can preserve
+the trailing area of a traditional 4872-block RK05 image.
+
+Read-only mounting, pathname resolution, directory listing and file extraction
+are available. The underlying SVFS library also implements regular-file
+creation, writing, truncation, directory insertion/removal, and nested
+directory creation/removal. Explicit `mount -t svfs -o rw` enables experimental file creation, writing,
+truncation and mkdir on clean filesystems with exclusive mounted access.
+Directory removal and other mutation operations remain pending at the CLI.
+
+See [SVFS design notes](docs/SVFS.md) and
+[UNIX V5 RK05 layout](docs/UNIX-V5-RK05.md).
+
 See `docs/FILESYSTEMS.md`.
+
+---
+
+## Disk Image Inspection, Filesystem Verification and Forensic Analysis
+
+Guppy provides offline inspection and verification tools for examining disk
+containers and filesystem metadata without booting the guest. These tools
+assist with filesystem engineering, corruption diagnosis, and forensic
+analysis, including locating data whose original pathname is no longer
+reachable.
+
+| Command | Purpose |
+| --- | --- |
+| `diskq` | Inspect virtual-disk container structure. |
+| `fsck.ext2` | Basic read-only EXT2 consistency checking. |
+| `fsck.svfs -n -v /dev/a` | Check SVFS block accounting, free lists, inode and directory consistency. |
+| `istat /dev/a 623` | Inspect an SVFS inode and its block pointers. |
+| `blkstat /dev/a 3538` | Inspect SVFS block allocation and ownership. |
+| `icheck /dev/a 3538` | Find SVFS inodes referencing a block. |
+| `blkcat -x /dev/a 3538` | Examine raw SVFS block contents in hexadecimal. |
+| `icat -x /dev/a 610` | Examine SVFS file contents by inode, even without a reachable pathname. |
+| `ncheck /dev/a 623` | Find reachable SVFS pathnames for an inode. |
+
+The inode/block forensic commands currently target SVFS; they are not generic
+implementations for every supported filesystem.
+
+In a documented UNIX V5 RK05 case study, Guppy identified a multiply owned
+block, 24 unaccounted-for blocks, eight unreachable allocated inodes, and
+directory/link inconsistencies. Inode-based extraction recovered readable
+source and candidate executable contents from the unreachable inodes. A
+separate clean reference image passed both consistency checkers.
+
+See the [UNIX V5 RK05 forensic case study](docs/UNIX-V5-RK05-FORENSICS.md).
+
+These inspection commands are read-only; SVFS repair is not implemented.
+For evidence preservation, retain the original image, record cryptographic
+hashes, and analyze a working copy. Guppy is not a certified forensic suite
+or a substitute for validated evidence-handling procedures.
+
+---
+
+## Raw Block Transfers and Host Paths
+
+`dd` supports bounded byte transfers using explicit host paths and registered
+virtual block devices. For example, on a disposable unmounted RK05 image:
+
+```text
+use -i rk05.dsk /dev/a
+dd if=local:boot.bin of=/dev/a bs=512 count=1 conv=sync
+```
+
+This writes the first boot block, padding a short input with zeros.
+The target must have sufficient capacity; writes to mounted backing devices
+are rejected. Ordinary mounted VFS files are not yet supported as dd endpoints.
+
+Use `lcd` and `lpwd` for the host working directory, independently of the
+guest VFS `cd` and `pwd`. The `local:` prefix explicitly selects the host
+namespace for commands supporting it.
 
 ---
 
@@ -330,19 +416,19 @@ depending on a sequence of GUI mounting operations.
 
 ## Project Status
 
-### 0.0.44
+The current development line is identified at the top of this README.
+Earlier 0.0.44 work established offline account construction, EXT2 ownership,
+package regression coverage, fixed and sparse VDI support, and the initial
+container-inspection framework.
 
-0.0.44 expands Guppy from filesystem/image manipulation toward offline
-system-image construction and richer virtual-disk support. It adds functional
-`useradd` and `passwd`, EXT2 ownership persistence, offline package regression
-coverage, fixed/full and dynamic/sparse VDI support, and the first `diskq`
-container-inspection/validation framework.
-
-The default regression suite currently contains 17 groups, including fixed and
-sparse VDI persistence and `diskq` structural auditing.
+Recent development adds archive/package tools, explicit host paths, bounded
+raw block transfers, historical SVFS support, and filesystem verification and
+forensic inspection. SVFS write primitives are covered by library-level
+regressions; writable VFS integration and failure-handling tests remain open.
 
 Current areas of work include:
 
+- writable SVFS VFS integration, metadata operations, and failure handling;
 - sparse VDI torture and external interoperability testing;
 - fixed VHD external interoperability testing and hardening;
 - a simple/full VMDK path before sparse VMDK;

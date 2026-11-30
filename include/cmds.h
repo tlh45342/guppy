@@ -36,6 +36,8 @@ int cmd_parted(int argc, char **argv);
 int cmd_gpt(int argc, char **argv);
 int cmd_use(int argc, char **argv);
 int cmd_pwd(int argc, char **argv);
+int cmd_lcd(int argc, char **argv);
+int cmd_lpwd(int argc, char **argv);
 int cmd_rm(int argc, char **argv);
 int cmd_sha256(int argc, char **argv);
 int cmd_ls(int argc, char **argv);
@@ -61,7 +63,9 @@ int cmd_lls(int argc, char **argv);
 int cmd_logfile(int argc, char **argv);
 int cmd_lcat(int argc, char **argv);
 int cmd_stat(int argc, char **argv);
+int cmd_istat(int argc, char **argv);
 int cmd_hexdump(int argc, char **argv);
+int cmd_dd(int argc, char **argv);
 int cmd_write(int argc, char **argv);
 int cmd_ln(int argc, char **argv);
 int cmd_readlink(int argc, char **argv);
@@ -70,3 +74,15 @@ int cmd_dpkg_deb(int argc, char **argv);
 int cmd_tar(int argc, char **argv);
 int cmd_xz(int argc, char **argv);
 int cmd_ar(int argc, char **argv);
+
+int cmd_umount(int argc, char **argv);
+
+int cmd_mkfs_svfs(int argc, char **argv);
+
+
+int cmd_blkstat(int argc,char **argv);
+int cmd_icheck(int argc,char **argv);
+int cmd_blkcat(int argc,char **argv);
+int cmd_icat(int argc,char **argv);
+int cmd_ncheck(int argc,char **argv);
+int cmd_fsck_svfs(int argc,char **argv);

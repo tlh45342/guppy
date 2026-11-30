@@ -89,10 +89,10 @@ DEPS := $(OBJS:.o=.d) $(XZ_OBJS:.o=.d) $(XZENC_OBJS:.o=.d)
 all: $(BIN)
 
 vdisk:
-	@$(MAKE) --no-print-directory -C $(VDISK_DIR)
+	@"$(MAKE)" --no-print-directory -C $(VDISK_DIR)
 
 $(VDISK_LIB): $(VDISK_DEPS)
-	@$(MAKE) --no-print-directory -C $(VDISK_DIR)
+	@"$(MAKE)" --no-print-directory -C $(VDISK_DIR)
 
 
 $(BIN): $(OBJS) $(XZ_OBJS) $(XZENC_OBJS) $(VDISK_LIB) | $(BIN_DIR)
@@ -118,43 +118,43 @@ run: $(BIN)
 	@$(BIN)
 
 test: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test GUPPY=../$(BIN)
 
 test-pkg-repo-lifecycle: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-pkg-repo-lifecycle GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-pkg-repo-lifecycle GUPPY=../$(BIN)
 
 test-pkg-repo-gzip: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-pkg-repo-gzip GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-pkg-repo-gzip GUPPY=../$(BIN)
 
 test-pkg-plan: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-pkg-plan GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-pkg-plan GUPPY=../$(BIN)
 
 test-pkg-auto-install: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-pkg-auto-install GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-pkg-auto-install GUPPY=../$(BIN)
 
 test-pkg-audit: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-pkg-audit GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-pkg-audit GUPPY=../$(BIN)
 
 test-pkg-dash-preunpack: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-pkg-dash-preunpack GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-pkg-dash-preunpack GUPPY=../$(BIN)
 
 test-pkg-base-passwd-preunpack: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-pkg-base-passwd-preunpack GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-pkg-base-passwd-preunpack GUPPY=../$(BIN)
 
 test-pkg-base-files-preunpack: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-pkg-base-files-preunpack GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-pkg-base-files-preunpack GUPPY=../$(BIN)
 
 test-pkg-libc6-configure: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-pkg-libc6-configure GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-pkg-libc6-configure GUPPY=../$(BIN)
 
 test-pkg-configure: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-pkg-configure GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-pkg-configure GUPPY=../$(BIN)
 
 test-pkg-plan-conflict: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-pkg-plan-conflict GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-pkg-plan-conflict GUPPY=../$(BIN)
 
 test-file-ops: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-file-ops GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-file-ops GUPPY=../$(BIN)
 
 test-fsck-ext2: $(BIN)
 	@$(PYTHON) tests/ext2/test_fsck_phase1.py
@@ -176,61 +176,61 @@ test-ar-writer: $(BIN)
 	@$(PYTHON) tests/ext2/test_ar_writer.py
 
 test-bread: $(BIN)
-	@$(MAKE) --no-print-directory -C tests/bread test GUPPY=../../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests/bread test GUPPY=../../$(BIN)
 
 test-ext2-mknod: $(BIN)
-	@$(MAKE) --no-print-directory -C tests/ext2-mknod test GUPPY=../../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests/ext2-mknod test GUPPY=../../$(BIN)
 
 test-mbr-install: $(BIN)
-	@$(MAKE) --no-print-directory -C tests/mbr-install test GUPPY=../../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests/mbr-install test GUPPY=../../$(BIN)
 
 test-uuid-create: $(BIN)
-	@$(MAKE) --no-print-directory -C tests/uuid-create test GUPPY=../../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests/uuid-create test GUPPY=../../$(BIN)
 
 test-vmdk-flat: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-vmdk-flat GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-vmdk-flat GUPPY=../$(BIN)
 
 test-vmdk-boot: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-vmdk-boot GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-vmdk-boot GUPPY=../$(BIN)
 
 test-vmdk-layouts: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-vmdk-layouts GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-vmdk-layouts GUPPY=../$(BIN)
 
 test-vhd-ntfs-basic: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-vhd-ntfs-basic GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-vhd-ntfs-basic GUPPY=../$(BIN)
 
 test-ntfs-windows: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-ntfs-windows GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-ntfs-windows GUPPY=../$(BIN)
 
 test-ntfs-check: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-ntfs-check GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-ntfs-check GUPPY=../$(BIN)
 
 test-vhd-fixed: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-vhd-fixed GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-vhd-fixed GUPPY=../$(BIN)
 
 test-vdi-fixed: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-vdi-fixed GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-vdi-fixed GUPPY=../$(BIN)
 
 test-vdi-sparse: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-vdi-sparse GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-vdi-sparse GUPPY=../$(BIN)
 
 test-vdi-sparse-scale: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-vdi-sparse-scale GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-vdi-sparse-scale GUPPY=../$(BIN)
 
 test-vdi-sparse-torture: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-vdi-sparse-torture GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-vdi-sparse-torture GUPPY=../$(BIN)
 
 test-diskq: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-diskq GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-diskq GUPPY=../$(BIN)
 
 test-disk-output: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-disk-output GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-disk-output GUPPY=../$(BIN)
 
 test-debian: $(BIN)
-	@$(MAKE) --no-print-directory -C tests test-debian GUPPY=../$(BIN)
+	@"$(MAKE)" --no-print-directory -C tests test-debian GUPPY=../$(BIN)
 
 study-debian: $(BIN)
-	@$(MAKE) --no-print-directory -C tests study-debian GUPPY=../$(BIN) ISO="$(ISO)"
+	@"$(MAKE)" --no-print-directory -C tests study-debian GUPPY=../$(BIN) ISO="$(ISO)"
 
 repo-audit:
 	@$(PYTHON) tools/repo_audit.py
@@ -272,19 +272,19 @@ else
 	@cp -f "$(BIN)" "$(DESTDIR)$(BINDIR)/guppy$(EXE)"
 endif
 	@echo Installed guppy to $(BINDIR)
-	@$(MAKE) --no-print-directory -C $(VDISK_DIR) install PREFIX="$(PREFIX)" INCLUDEDIR="$(INCLUDEDIR)" LIBDIR="$(LIBDIR)" DESTDIR="$(DESTDIR)"
+	@"$(MAKE)" --no-print-directory -C $(VDISK_DIR) install PREFIX="$(PREFIX)" INCLUDEDIR="$(INCLUDEDIR)" LIBDIR="$(LIBDIR)" DESTDIR="$(DESTDIR)"
 
 uninstall:
 	@echo "Removing $(DESTDIR)$(INSTALL_DIR)/guppy$(EXE)"
 	-@$(RM_F) "$(DESTDIR)$(INSTALL_DIR)/guppy$(EXE)"
-	-@$(MAKE) --no-print-directory -C $(VDISK_DIR) uninstall PREFIX="$(PREFIX)" INCLUDEDIR="$(INCLUDEDIR)" LIBDIR="$(LIBDIR)" DESTDIR="$(DESTDIR)"
+	-@"$(MAKE)" --no-print-directory -C $(VDISK_DIR) uninstall PREFIX="$(PREFIX)" INCLUDEDIR="$(INCLUDEDIR)" LIBDIR="$(LIBDIR)" DESTDIR="$(DESTDIR)"
 
 clean:
 	@echo Cleaning build artifacts
 	-@$(RM_RF) "$(BUILD_DIR)" "$(BIN_DIR)"
-	-@$(MAKE) --no-print-directory -C $(VDISK_DIR) clean
+	-@"$(MAKE)" --no-print-directory -C $(VDISK_DIR) clean
 	@echo Cleaning test artifacts
-	-@$(MAKE) --no-print-directory -C tests clean VERBOSE=0
+	-@"$(MAKE)" --no-print-directory -C tests clean VERBOSE=0
 
 version:
 	guppy version

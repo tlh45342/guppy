@@ -1,0 +1,6 @@
+use -i independent.img /dev/a
+mount -t ntfs -o ro /dev/a /mnt/a
+stat /mnt/a/$upcase
+lget /mnt/a/$upcase independent-upcase.bin
+cat /mnt/a/hello.txt
+umount /mnt/a
