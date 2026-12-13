@@ -6,7 +6,9 @@
 
 ## Downloads
 
-- [Published releases](https://github.com/tlh45342/guppy/releases) (Linux x86-64 and Windows x86-64 binaries planned through the new build workflow.)
+- [Windows x64 download](https://github.com/tlh45342/guppy/releases/latest/download/guppy-windows-x64.zip)
+- [Linux x64 download](https://github.com/tlh45342/guppy/releases/latest/download/guppy-linux-x64.tar.gz)
+- [All releases](https://github.com/tlh45342/guppy/releases)
 - [Development builds](https://github.com/tlh45342/guppy/actions/workflows/build.yml)
 
 Versioned binary releases will be published after successful tagged builds.
