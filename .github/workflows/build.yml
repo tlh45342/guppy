@@ -1,0 +1,59 @@
+name: Build Guppy
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: make -j2
+      - run: bin/guppy version
+      - run: make test-file-ops test-vhd-fixed test-mbr-install
+      - run: |
+          mkdir -p release
+          tar -czf release/guppy-linux-x64.tar.gz -C bin guppy
+          cd release && sha256sum guppy-linux-x64.tar.gz > SHA256SUMS-linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guppy-linux-x64
+          path: release/*
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-python make zip
+      - shell: msys2 {0}
+        run: |
+          make -j2
+          bin/guppy.exe version
+          make test-file-ops test-vhd-fixed test-mbr-install
+          mkdir -p release
+          zip -j release/guppy-windows-x64.zip bin/guppy.exe
+          cd release && sha256sum guppy-windows-x64.zip > SHA256SUMS-windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guppy-windows-x64
+          path: release/*
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
