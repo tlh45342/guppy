@@ -49,7 +49,7 @@ static void join_relpath(const char *parent, const char *name, char *out, size_t
 /* -------- VFS-side on-disk EXT2 metadata reader --------
  * This compact reader currently caches the inode table from group 0.
  * Inodes allocated in later block groups require group-aware descriptor lookup.
- * See FUTURE.md.
+ * See TODO.md.
  */
 static uint16_t rd16le(const uint8_t *p) {
     return (uint16_t)(p[0] | ((uint16_t)p[1] << 8));
@@ -64,6 +64,7 @@ static uint32_t rd32le(const uint8_t *p) {
 
 typedef struct ext2_disk_layout {
     uint32_t block_size;
+    uint32_t blocks_count;
     uint32_t inode_size;
     uint32_t inodes_count;
     uint32_t inodes_per_group;
@@ -75,7 +76,7 @@ typedef struct ext2_disk_inode {
     uint16_t mode;
     uint16_t uid;
     uint16_t gid;
-    uint32_t size;
+    uint64_t size;
     uint32_t atime, ctime, mtime;
     uint16_t links;
     uint32_t blocks512;
@@ -84,7 +85,7 @@ typedef struct ext2_disk_inode {
 
 static bool ext2_read_layout(vblk_t *dev, ext2_disk_layout_t *lo) {
     uint8_t sb[1024];
-    if (!dev || !lo) return false;
+    if (!dev || !lo || !ext2_validate_features(dev)) return false;
     if (!vblk_read_bytes(dev, 1024, sizeof sb, sb)) return false;
     if (rd16le(sb + 56) != 0xEF53) return false;
 
@@ -92,6 +93,7 @@ static bool ext2_read_layout(vblk_t *dev, ext2_disk_layout_t *lo) {
     if (log_bs > 2) return false; /* 1K, 2K, 4K only */
     memset(lo, 0, sizeof *lo);
     lo->block_size = 1024u << log_bs;
+    lo->blocks_count = rd32le(sb + 4);
     lo->inode_size = rd16le(sb + 88);
     if (lo->inode_size == 0) lo->inode_size = 128;
     if (lo->inode_size < 128 || lo->inode_size > lo->block_size) return false;
@@ -143,6 +145,8 @@ static bool ext2_read_inode_disk(vblk_t *dev, uint32_t ino,
     out->mode      = rd16le(raw + 0);
     out->uid       = rd16le(raw + 2);
     out->size      = rd32le(raw + 4);
+    if ((out->mode & 0170000) == 0100000)
+        out->size |= (uint64_t)rd32le(raw + 108) << 32;
     out->atime     = rd32le(raw + 8);
     out->ctime     = rd32le(raw + 12);
     out->mtime     = rd32le(raw + 16);
@@ -444,21 +448,21 @@ static ssize_t f_read(struct file *f, void *buf, size_t n, uint64_t *pos) {
 
     while (done < n) {
         uint64_t file_off = *pos + done;
-        uint32_t logical_block = (uint32_t)(file_off / lo.block_size);
+        uint64_t logical_block = file_off / lo.block_size;
         uint32_t in_block = (uint32_t)(file_off % lo.block_size);
 
-        if (logical_block >= 12) break;
 
         size_t chunk = lo.block_size - in_block;
         if (chunk > n - done) chunk = n - done;
 
-        uint32_t disk_block = di.block[logical_block];
+        uint32_t disk_block;
+        if (!ext2_map_read_block(fp->node->fs->dev, lo.block_size, lo.blocks_count, di.block, logical_block, &disk_block)) return -1;
         if (disk_block == 0) {
             memset(dst + done, 0, chunk);
         } else {
             uint64_t disk_off = (uint64_t)disk_block * lo.block_size + in_block;
             if (!vblk_read_bytes(fp->node->fs->dev, disk_off, chunk, dst + done)) {
-                return done ? (ssize_t)done : -1;
+                return -1;
             }
         }
 
@@ -908,6 +912,7 @@ static int ext2_mount(vblk_t *dev, const char *opts, superblock_t **out_sb) {
     (void)opts;
     if (!out_sb) return -1;
     *out_sb = NULL;
+    if (!ext2_validate_features(dev)) return -1;
 
     ext2_fs_t *fs = (ext2_fs_t*)calloc(1, sizeof *fs);
     if (!fs) return -1;

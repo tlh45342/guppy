@@ -46,4 +46,4 @@ Near-term work is centered on:
 - metadata/error hardening;
 - package dependency/order work toward more complete offline Debian images.
 
-Deliberately deferred features and known limitations belong in `FUTURE.md`.
+Deliberately deferred features and known limitations belong in `TODO.md`.

@@ -30,6 +30,7 @@ test:
 	@$(PYTHON) run_regression.py --guppy "$(GUPPY)" --reference-iso "$(REFERENCE_ISO)" --suite default
 	@$(MAKE) --no-print-directory -C mbr-install test GUPPY="$(abspath $(GUPPY))"
 	@$(MAKE) --no-print-directory -C uuid-create test GUPPY="$(abspath $(GUPPY))"
+	@$(MAKE) --no-print-directory -C iso-test generated GUPPY="$(abspath $(GUPPY))" PYTHON="$(PYTHON)"
 
 test-pkg:
 	@$(PYTHON) run_regression.py --guppy "$(GUPPY)" --reference-iso "$(REFERENCE_ISO)" pkg
@@ -138,6 +139,7 @@ test-disk-output:
 
 test-iso:
 	@$(PYTHON) run_regression.py --guppy "$(GUPPY)" iso
+	@$(MAKE) --no-print-directory -C iso-test generated GUPPY="$(abspath $(GUPPY))" PYTHON="$(PYTHON)"
 
 test-debian:
 	@$(PYTHON) run_regression.py --guppy "$(GUPPY)" --suite debian

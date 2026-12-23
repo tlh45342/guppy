@@ -15,6 +15,7 @@ int cmd_mv(int argc,char **argv);
 int cmd_rmdir(int argc,char **argv);
 int cmd_chown(int argc, char **argv);
 int cmd_date(int argc, char **argv);
+int cmd_mkiso(int argc, char **argv);
 
 /* --------------------------------------------------------------------------
    Portable case-insensitive strcmp (avoids _stricmp/strcasecmp differences)
@@ -73,10 +74,13 @@ static const Command g_cmds[] = {
     { "mbr",       cmd_mbr,       "mbr install <device> <boot-file> # install <=446-byte bootstrap; preserve partition table" },
     { "mkdir",     cmd_mkdir,     "mkdir <path>" },
     { "mkfs.ext2", cmd_mkfs_ext2, "mkfs.ext2 <dev> [--label NAME]" },
+    { "mkfs.ext3", cmd_mkfs_ext3, "mkfs.ext3 <dev> [--label NAME] (not yet enabled)" },
+    { "mkfs.ext4", cmd_mkfs_ext4, "mkfs.ext4 <dev> [--label NAME] (not yet enabled)" },
     { "mkfs.fat",  cmd_mkfs_fat,  "Format /dev/* as FAT12/16/32" },
     { "mkfs.ntfs", cmd_mkfs_ntfs, "Write minimal NTFS boot sector (probe-only)" },
     { "mkfs.svfs", cmd_mkfs_svfs, "mkfs.svfs <dev> [--blocks N]" },
     { "mkfs_vfat", cmd_mkfs_vfat, "Format /dev/* as FAT (VFAT defaults)" },
+    { "mkiso", cmd_mkiso, "mkiso -o local:OUTPUT.iso [-V LABEL] [--timestamps] [-R] [-J] [-b PATH] [-e PATH] [--hybrid-efi] [-c CATALOG] [-no-emul-boot] [-boot-load-size N] [-boot-load-seg N] DIRECTORY | FILE [FILE...] # ISO image creation" },
     { "mknod",     cmd_mknod,     "mknod <path> <c|b> <major> <minor> # create VFS device node" },
     { "mount",     cmd_mount,     "mount [-t fstype] [-o opts] <dev> <mp>" },
     { "mv", cmd_mv, "mv <source> <destination>" },

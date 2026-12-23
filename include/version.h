@@ -1,3 +1,3 @@
 #pragma once
 
-#define VERSION "0.0.48"
+#define VERSION "0.0.49"

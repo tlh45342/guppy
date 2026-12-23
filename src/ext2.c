@@ -1,5 +1,7 @@
 // --- BEGIN: minimal mkfs ext2 core ------------------------------------------
 #include "vblk.h"
+#include "ext_format.h"
+#include "mnttab.h"
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
@@ -51,7 +53,7 @@ typedef struct {
     char     s_volume_name[16];
     char     s_last_mounted[64];
     uint32_t s_algo_bitmap;
-    // (we donâ€™t need the rest for a minimal fs)
+    // (we don’t need the rest for a minimal fs)
 } ext2_superblock;
 
 typedef struct {
@@ -109,10 +111,35 @@ static void set_bit(uint8_t *map, uint32_t idx) {
 }
 
 /* Public mkfs entry point used by cmd_mkfs_ext2.c */
+static const ext_format_profile ext_profiles[] = {
+    {2, 4096, 128, 0, 2, 0, true},
+    {3, 4096, 128, 4, 0, 0, false},
+    {4, 4096, 256, 4, 0x40, 0, false}
+};
+const ext_format_profile *ext_format_profile_get(unsigned version) {
+    for (unsigned i=0; i<sizeof ext_profiles/sizeof ext_profiles[0]; ++i)
+        if (ext_profiles[i].version == version) return &ext_profiles[i];
+    return NULL;
+}
 int mkfs_ext2_core(vblk_t *dev, uint64_t bytes, const char *label) {
-    const uint32_t block_size = 4096u;
+    return mkfs_ext_core(dev, bytes, label, 2);
+}
+int mkfs_ext_core(vblk_t *dev, uint64_t bytes, const char *label, unsigned version) {
+    const ext_format_profile *profile = ext_format_profile_get(version);
+    if (!profile || !profile->enabled || version != 2) return -1;
+    if (!dev || dev->ro || bytes != vblk_size_bytes(dev)) return -1;
+    for (int i = 0; i < mnttab_count(); ++i) {
+        const MountEntry *m = mnttab_get(i);
+        if (m && (!strcmp(m->dev, dev->dev) || !strcmp(m->dev, dev->name))) {
+            fprintf(stderr, "mkfs: target device or related partition is mounted\n");
+            return -1;
+        }
+    }
+
+
+    const uint32_t block_size = profile->block_size;
     const uint32_t blocks_per_group = block_size * 8u;   /* one bitmap block */
-    const uint32_t inode_size = 128u;
+    const uint32_t inode_size = profile->inode_size;
     const uint32_t inodes_per_group = 1024u;
     const uint32_t inode_tbl_blocks =
         (inodes_per_group * inode_size + block_size - 1u) / block_size;
@@ -128,7 +155,7 @@ int mkfs_ext2_core(vblk_t *dev, uint64_t bytes, const char *label) {
     }
 
     const uint32_t total_blocks = (uint32_t)(bytes / block_size);
-    const uint32_t groups = (total_blocks + blocks_per_group - 1u) / blocks_per_group;
+    const uint32_t groups = (uint32_t)(((uint64_t)total_blocks + blocks_per_group - 1u) / blocks_per_group);
     const uint32_t gd_per_block = block_size / (uint32_t)sizeof(ext2_group_desc);
     const uint32_t gdt_blocks = (groups + gd_per_block - 1u) / gd_per_block;
     if (groups == 0 || groups > 65535u) {
@@ -136,6 +163,9 @@ int mkfs_ext2_core(vblk_t *dev, uint64_t bytes, const char *label) {
         return -1;
     }
 
+    /* Reject insufficient final-group capacity before the first write. */
+    if (total_blocks - (groups - 1u) * blocks_per_group <=
+        1u + gdt_blocks + 2u + inode_tbl_blocks) return -1;
     ext2_group_desc *gdt = (ext2_group_desc*)calloc(groups, sizeof(*gdt));
     if (!gdt) return -1;
 
@@ -159,9 +189,9 @@ int mkfs_ext2_core(vblk_t *dev, uint64_t bytes, const char *label) {
     sb.s_rev_level         = 1;
     sb.s_first_ino         = 11;
     sb.s_inode_size        = inode_size;
-    sb.s_feature_compat    = 0;
-    sb.s_feature_incompat  = 0;
-    sb.s_feature_ro_compat = 0; /* full backup super/GDT in every group */
+    sb.s_feature_compat    = profile->compat;
+    sb.s_feature_incompat  = profile->incompat;
+    sb.s_feature_ro_compat = profile->ro_compat; /* full backup super/GDT in every group */
     if (label) snprintf(sb.s_volume_name, sizeof sb.s_volume_name, "%s", label);
 
     uint64_t total_free_blocks = 0;
@@ -190,6 +220,7 @@ int mkfs_ext2_core(vblk_t *dev, uint64_t bytes, const char *label) {
 
         uint8_t bb[4096]; memset(bb, 0, sizeof bb);
         uint8_t ib[4096]; memset(ib, 0, sizeof ib);
+        for (uint32_t r = inodes_per_group; r < block_size * 8u; ++r) set_bit(ib, r);
 
         /* Every group contains a backup superblock and GDT, then its bitmaps/table. */
         for (uint32_t r = super_rel; r < data_rel; ++r) set_bit(bb, r);
@@ -321,7 +352,7 @@ typedef struct {
 } ext2_meta;
 
 static uint32_t ext2_group_block_count(const ext2_meta *m, uint32_t g) {
-    uint64_t first = (uint64_t)g * m->sb.s_blocks_per_group;
+    uint64_t first = m->sb.s_first_data_block + (uint64_t)g * m->sb.s_blocks_per_group;
     if (first >= m->sb.s_blocks_count) return 0;
     uint64_t left = (uint64_t)m->sb.s_blocks_count - first;
     return (uint32_t)(left > m->sb.s_blocks_per_group ? m->sb.s_blocks_per_group : left);
@@ -341,7 +372,36 @@ static int ext2_store_meta(vblk_t *dev, ext2_meta *m) {
     return 0;
 }
 
+static uint32_t ext_feature_le32(const uint8_t *p) {
+    return (uint32_t)p[0] | (uint32_t)p[1]<<8 | (uint32_t)p[2]<<16 | (uint32_t)p[3]<<24;
+}
+bool ext2_validate_features(vblk_t *dev) {
+    uint8_t sb[1024];
+    if (!dev || !vblk_read_bytes(dev, 1024, sizeof sb, sb)) return false;
+    uint32_t rev=ext_feature_le32(sb+76), log=ext_feature_le32(sb+24);
+    uint32_t c=ext_feature_le32(sb+92), i=ext_feature_le32(sb+96), r=ext_feature_le32(sb+100);
+    if (sb[56]!=0x53 || sb[57]!=0xef || rev>1 || log>2) return false;
+    if (i&4u) { fprintf(stderr,"ext: journal recovery required\n"); return false; }
+    if (sb[58]!=1 || sb[59]!=0) { fprintf(stderr,"ext: filesystem not clean\n"); return false; }
+    /* Traditional Linux EXT2 features only; no journal or extents. */
+    if ((c&~0x38u) || (i&~2u) || (r&~3u)) {
+        fprintf(stderr,"ext: unsupported features compat=%08lx incompat=%08lx ro=%08lx\n",
+                (unsigned long)c,(unsigned long)i,(unsigned long)r);
+        return false;
+    }
+    if (rev==0 && (c||i||r)) return false;
+    uint32_t bs=1024u<<log, blocks=ext_feature_le32(sb+4);
+    uint32_t first=ext_feature_le32(sb+20), bpg=ext_feature_le32(sb+32), ipg=ext_feature_le32(sb+40);
+    uint32_t isz=rev?((uint32_t)sb[88]|(uint32_t)sb[89]<<8):128;
+    if (!blocks || first!=(log==0?1u:0u) || first>=blocks ||
+        !bpg || bpg>bs*8u || !ipg || ipg>bs*8u ||
+        !ext_feature_le32(sb) || isz<128 || isz>bs || (isz&(isz-1)) ||
+        (uint64_t)blocks*bs>vblk_size_bytes(dev)) return false;
+    return true;
+}
+
 static int ext2_load_meta(vblk_t *dev, ext2_meta *m) {
+    if (!ext2_validate_features(dev)) return -3;
     if (!dev || !m) return -1;
     memset(m, 0, sizeof *m);
     if (!pread_bytes_at(dev, 1024, &m->sb, sizeof m->sb)) return -2;
@@ -350,7 +410,7 @@ static int ext2_load_meta(vblk_t *dev, ext2_meta *m) {
     if (m->block_size == 0 || m->block_size > 4096u) return -4;
     if (!m->sb.s_blocks_per_group || !m->sb.s_inodes_per_group) return -5;
     if (m->sb.s_inode_size == 0) m->sb.s_inode_size = 128;
-    m->group_count = (m->sb.s_blocks_count + m->sb.s_blocks_per_group - 1u) / m->sb.s_blocks_per_group;
+    m->group_count = (uint32_t)(((uint64_t)m->sb.s_blocks_count - m->sb.s_first_data_block + m->sb.s_blocks_per_group - 1u) / m->sb.s_blocks_per_group);
     if (!m->group_count || m->group_count > EXT2_MAX_GROUPS) return -6;
     m->sb_blk = (m->block_size == 1024u) ? 1u : 0u;
     m->gdt_blk = m->sb_blk + 1u;
@@ -541,7 +601,7 @@ static uint32_t ext2_alloc_block(vblk_t *dev, ext2_meta *m) {
                 if (m->gd[g].bg_free_blocks_count) m->gd[g].bg_free_blocks_count--;
                 if (m->sb.s_free_blocks_count) m->sb.s_free_blocks_count--;
                 if (ext2_store_meta(dev, m) != 0) return 0;
-                return g * m->sb.s_blocks_per_group + local;
+                return m->sb.s_first_data_block + g * m->sb.s_blocks_per_group + local;
             }
         }
     }
@@ -610,7 +670,7 @@ static uint32_t ext2_alloc_block_ctx(vblk_t *dev,
                 ctx->dirty[g] = 1;
                 if (m->gd[g].bg_free_blocks_count) m->gd[g].bg_free_blocks_count--;
                 if (m->sb.s_free_blocks_count) m->sb.s_free_blocks_count--;
-                return g * m->sb.s_blocks_per_group + local;
+                return m->sb.s_first_data_block + g * m->sb.s_blocks_per_group + local;
             }
         }
         ctx->cursor[g] = group_blocks;
@@ -676,8 +736,9 @@ static int ext2_write_data_runs(vblk_t *dev, const ext2_meta *m,
 static int ext2_free_block_ctx(vblk_t *dev,
                                ext2_meta *m, ext2_alloc_ctx *ctx, uint32_t block) {
     if (!block || block >= m->sb.s_blocks_count) return -1;
-    const uint32_t g = block / m->sb.s_blocks_per_group;
-    const uint32_t local = block % m->sb.s_blocks_per_group;
+    if (block < m->sb.s_first_data_block) return -1;
+    const uint32_t g = (block - m->sb.s_first_data_block) / m->sb.s_blocks_per_group;
+    const uint32_t local = (block - m->sb.s_first_data_block) % m->sb.s_blocks_per_group;
     if (g >= m->group_count) return -2;
     uint8_t *bb = ctx->bitmaps + (size_t)g * m->block_size;
     if (!ctx->loaded[g]) {
@@ -870,7 +931,7 @@ int ext2_mknod_at(vblk_t *dev, const char *path, uint16_t mode,
 
 static int ext2_free_inode_data_blocks(vblk_t *dev,
                                        ext2_meta *m, const ext2_inode *file) {
-    if (file->i_block[14]) return -1; /* triple-indirect addressing is outside the current scope; see FUTURE.md */
+    if (file->i_block[14]) return -1; /* triple-indirect addressing is outside the current scope; see TODO.md */
     const uint32_t ptrs = m->block_size / 4u;
     uint8_t ptrblk[4096];
     ext2_alloc_ctx fctx;
@@ -998,6 +1059,41 @@ int ext2_truncate_at(vblk_t *dev, const char *path, uint64_t size)
 /* Write new data into an existing regular-file inode.  The pathname and inode
    are preserved; only file data/size/timestamps change.  If the inode still
    owns blocks, truncate it first so this routine is safe when called directly. */
+
+/* Resolve classic EXT2 block pointers. Zero is a sparse hole, not EOF. */
+bool ext2_map_read_block(vblk_t *dev, uint32_t block_size, uint32_t blocks_count,
+                               const uint32_t pointers[15], uint64_t lbn,
+                               uint32_t *out) {
+    if (!dev || !pointers || !out || !blocks_count || (block_size != 1024 && block_size != 2048 && block_size != 4096)) return false;
+    uint64_t p = block_size / 4u;
+    uint32_t block;
+    unsigned depth = 0;
+    uint64_t span = 1;
+    if (lbn < 12) block = pointers[lbn];
+    else {
+        lbn -= 12;
+        for (depth = 1, span = p; depth <= 3; ++depth, span *= p) {
+            if (lbn < span) break;
+            lbn -= span;
+        }
+        if (depth > 3) return false;
+        block = pointers[11 + depth];
+        while (depth--) {
+            if (!block) { *out = 0; return true; }
+            if (block >= blocks_count) return false;
+            span /= p;
+            uint8_t raw[4];
+            if (!vblk_read_bytes(dev, (uint64_t)block * block_size +
+                                 (lbn / span) * 4u, sizeof raw, raw)) return false;
+            block = (uint32_t)raw[0] | ((uint32_t)raw[1] << 8) | ((uint32_t)raw[2] << 16) | ((uint32_t)raw[3] << 24);
+            lbn %= span;
+        }
+    }
+    if (block >= blocks_count) return false;
+    *out = block;
+    return true;
+}
+
 int ext2_read_file_at(vblk_t *dev, const char *path,
                       uint8_t **data_out, size_t *len_out)
 {
@@ -1014,81 +1110,29 @@ int ext2_read_file_at(vblk_t *dev, const char *path,
     ext2_inode file;
     if (ext2_read_inode_at(dev, &m, ino, &file) != 0) return -4;
     if ((file.i_mode & 0170000) == 0040000) return -5;
-    if (file.i_block[14]) return -6; /* triple-indirect not supported */
-
-    size_t len = (size_t)file.i_size;
-    uint8_t *out = (uint8_t*)malloc(len ? len : 1u);
+    uint64_t size = file.i_size;
+    if ((file.i_mode & 0170000) == 0100000) size |= (uint64_t)file.i_dir_acl << 32;
+    if (size > SIZE_MAX) return -6;
+    size_t len = (size_t)size;
+    uint8_t *out = malloc(len ? len : 1);
     if (!out) return -7;
-    if (len == 0) {
-        *data_out = out;
-        *len_out = 0;
-        return 0;
-    }
-
-    const uint32_t ptrs = m.block_size / sizeof(uint32_t);
-    uint32_t *single = (uint32_t*)calloc(ptrs, sizeof(uint32_t));
-    uint32_t *droot  = (uint32_t*)calloc(ptrs, sizeof(uint32_t));
-    uint32_t *dleaf  = (uint32_t*)calloc(ptrs, sizeof(uint32_t));
-    if (!single || !droot || !dleaf) {
-        free(single); free(droot); free(dleaf); free(out);
-        return -8;
-    }
-
-    if (file.i_block[12] &&
-        !pread_block(dev, m.block_size, file.i_block[12], single, m.block_size)) {
-        free(single); free(droot); free(dleaf); free(out);
-        return -9;
-    }
-    if (file.i_block[13] &&
-        !pread_block(dev, m.block_size, file.i_block[13], droot, m.block_size)) {
-        free(single); free(droot); free(dleaf); free(out);
-        return -10;
-    }
-
-    uint32_t cached_outer = UINT32_MAX;
+    uint32_t pointers[15];
+    memcpy(pointers, file.i_block, sizeof pointers);
     size_t done = 0;
     while (done < len) {
-        uint64_t lbn = (uint64_t)done / m.block_size;
-        uint32_t disk_block = 0;
-
-        if (lbn < 12u) {
-            disk_block = file.i_block[lbn];
-        } else if (lbn < 12ull + ptrs) {
-            disk_block = single[(uint32_t)(lbn - 12u)];
-        } else {
-            uint64_t rel = lbn - 12ull - ptrs;
-            uint32_t outer = (uint32_t)(rel / ptrs);
-            uint32_t inner = (uint32_t)(rel % ptrs);
-            if (outer >= ptrs) {
-                free(single); free(droot); free(dleaf); free(out);
-                return -11;
-            }
-            if (cached_outer != outer) {
-                memset(dleaf, 0, m.block_size);
-                uint32_t leaf_block = droot[outer];
-                if (leaf_block &&
-                    !pread_block(dev, m.block_size, leaf_block, dleaf, m.block_size)) {
-                    free(single); free(droot); free(dleaf); free(out);
-                    return -12;
-                }
-                cached_outer = outer;
-            }
-            disk_block = dleaf[inner];
+        uint32_t block;
+        if (!ext2_map_read_block(dev, m.block_size, m.sb.s_blocks_count, pointers,
+                                 (uint64_t)done / m.block_size, &block)) {
+            free(out); return -8;
         }
-
         size_t chunk = m.block_size;
         if (chunk > len - done) chunk = len - done;
-        if (disk_block == 0) {
-            memset(out + done, 0, chunk);
-        } else if (!pread_bytes_at(dev, (uint64_t)disk_block * m.block_size,
-                                   out + done, (uint32_t)chunk)) {
-            free(single); free(droot); free(dleaf); free(out);
-            return -13;
+        if (!block) memset(out + done, 0, chunk);
+        else if (!pread_bytes_at(dev, (uint64_t)block * m.block_size, out + done, (uint32_t)chunk)) {
+            free(out); return -9;
         }
         done += chunk;
     }
-
-    free(single); free(droot); free(dleaf);
     *data_out = out;
     *len_out = len;
     return 0;
@@ -1257,7 +1301,7 @@ int ext2_create_and_write(vblk_t *dev,
     const uint64_t need_data =
         len ? ((uint64_t)len + m.block_size - 1u) / m.block_size : 0;
 
-    if (need_data > max_data_blocks) return -7; /* triple-indirect addressing is outside the current scope; see FUTURE.md */
+    if (need_data > max_data_blocks) return -7; /* triple-indirect addressing is outside the current scope; see TODO.md */
 
     uint32_t ino = ext2_alloc_inode(dev, &m);
     if (!ino) return -11;

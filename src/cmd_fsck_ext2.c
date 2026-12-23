@@ -20,6 +20,7 @@ int ext2_fsck_phase1(vblk_t *dev) {
     uint8_t sb[1024];
     if(readat(dev,1024,1024,sb)) { fprintf(stderr,"fsck.ext2: cannot read superblock\n"); return 2; }
     if(rd16(sb+56)!=0xEF53) { fprintf(stderr,"fsck.ext2: bad magic\n"); return 2; }
+    if (!ext2_validate_features(dev)) return 2;
     uint32_t blocks=rd32(sb+4), inodes=rd32(sb), first=rd32(sb+20);
     uint32_t logsz=rd32(sb+24), bpg=rd32(sb+32), ipg=rd32(sb+40);
     uint32_t freeb=rd32(sb+12), freei=rd32(sb+16);

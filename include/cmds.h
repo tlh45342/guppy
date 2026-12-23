@@ -46,6 +46,8 @@ int cmd_mknod(int argc, char **argv);
 int cmd_cp(int argc, char **argv);
 int cmd_mount(int argc, char **argv);
 int cmd_mkfs_ext2(int argc, char **argv);
+int cmd_mkfs_ext3(int argc, char **argv);
+int cmd_mkfs_ext4(int argc, char **argv);
 int cmd_fsck_ext2(int argc, char **argv);
 int cmd_cd(int argc, char **argv);
 int cmd_cat(int argc, char **argv);

@@ -7,7 +7,13 @@
 ## Downloads
 
 - [Windows x64 download](https://github.com/tlh45342/guppy/releases/latest/download/guppy-windows-x64.zip)
-- [Linux x64 download](https://github.com/tlh45342/guppy/releases/latest/download/guppy-linux-x64.tar.gz)
+- [Linux AMD64 Debian package (.deb)](https://github.com/tlh45342/guppy/releases/latest) — download the versioned guppy_*_amd64.deb asset when available.
+
+Install the downloaded package on Debian or Ubuntu with:
+
+```bash
+sudo apt install ./guppy_*_amd64.deb
+```
 - [All releases](https://github.com/tlh45342/guppy/releases)
 - [Development builds](https://github.com/tlh45342/guppy/actions/workflows/build.yml)
 
@@ -452,7 +458,7 @@ Current areas of work include:
   construction.
 
 Detailed historical and implementation status is in `docs/PROJECT-STATUS.md`
-and deliberately deferred work remains in `FUTURE.md`.
+and deliberately deferred work remains in `TODO.md`.
 
 ---
 

@@ -46,6 +46,7 @@ typedef struct PACKED {
 #undef PACKED
 
 /* EXT2 operates on a filesystem-relative virtual block device. */
+#include "ext_format.h"
 int mkfs_ext2_core(vblk_t *dev, uint64_t bytes, const char *label);
 int ext2_unlink_at(vblk_t *dev, const char *path);
 int ext2_truncate_at(vblk_t *dev, const char *path, uint64_t size);
@@ -56,3 +57,7 @@ int ext2_mkdir_at(vblk_t *dev, const char *path, uint16_t mode);
 int ext2_mknod_at(vblk_t *dev, const char *path, uint16_t mode, uint32_t major, uint32_t minor);
 int ext2_symlink_at(vblk_t *dev, const char *path, const char *target);
 int ext2_readlink_at(vblk_t *dev, const char *path, char *buf, size_t bufsz);
+bool ext2_map_read_block(vblk_t *dev, uint32_t block_size, uint32_t blocks_count, const uint32_t pointers[15], uint64_t lbn, uint32_t *out);
+
+/* Conservative feature gate shared by core, VFS and checker. */
+bool ext2_validate_features(vblk_t *dev);

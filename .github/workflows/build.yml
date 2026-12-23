@@ -15,13 +15,25 @@ jobs:
       - run: make -j2
       - run: bin/guppy version
       - run: make test-file-ops test-vhd-fixed test-mbr-install
-      - run: |
+      - name: Build Debian package
+        run: make deb
+      - name: Verify Debian package
+        run: |
+          set -eu
+          set -- dist/guppy_*_amd64.deb
+          test "$#" -eq 1
+          test -f "$1"
+          test "$(dpkg-deb -f "$1" Architecture)" = amd64
+          sudo dpkg -i "$1"
+          /usr/bin/guppy version
+          test -f /usr/include/guppydisk/vdisk.h
+          test -f /usr/lib/x86_64-linux-gnu/libvdisk.a
           mkdir -p release
-          tar -czf release/guppy-linux-x64.tar.gz -C bin guppy
-          cd release && sha256sum guppy-linux-x64.tar.gz > SHA256SUMS-linux
+          cp "$1" release/
+          cd release && sha256sum *.deb > SHA256SUMS-linux
       - uses: actions/upload-artifact@v6
         with:
-          name: guppy-linux-x64
+          name: guppy-debian-amd64
           path: release/*
   windows:
     runs-on: windows-latest

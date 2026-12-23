@@ -11,6 +11,7 @@
 #include <time.h>
 
 #include "vfs.h"
+#include "vblk.h"
 #include "vfs_stat.h"
 #include "iso9660.h"   // iso9660_t, iso_mount(), iso_read_sector(), iso_walk_component()
 #include "debug.h"     // DBG()
@@ -44,6 +45,9 @@ typedef struct iso_inode {
     time_t   rr_ctime;
     bool     rr_is_symlink;
     char     rr_symlink[1024];
+    uint64_t total_size;
+    size_t extent_count;
+    struct { uint32_t lba, size; } extents[];
 } iso_inode_t;
 
 /* ---- forward prototypes so initializers see the symbols ---- */
@@ -132,6 +136,39 @@ static inline uint32_t rd_le32(const uint8_t *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
+/* Read one directory record, skipping sector padding. */
+static int chain_record(iso_inode_t *d, uint64_t *pos, uint8_t rec[256]) {
+    while (*pos < d->extent_size) {
+        uint8_t sec[2048];
+        uint64_t lba=(uint64_t)d->extent_lba+*pos/2048;
+        unsigned off=(unsigned)(*pos%2048);
+        if(lba>UINT32_MAX || !iso_read_sector(&d->fs->iso,(uint32_t)lba,sec)) return -EIO;
+        unsigned n=sec[off];
+        if(!n){*pos=(*pos/2048+1)*2048;continue;}
+        if(n<34 || off+n>2048 || n>d->extent_size-*pos || !sec[off+32] || 33u+sec[off+32]>n) return -EIO;
+        memcpy(rec,sec+off,n); *pos+=n; return 1;
+    }
+    return 0;
+}
+/* Validate and count consecutive records of a multi-extent file. */
+static int chain_scan(iso_inode_t *d, uint64_t *pos, const uint8_t *first,
+                      iso_inode_t *out, size_t *count, uint64_t *total) {
+    uint8_t r[256]; memcpy(r,first,first[0]);
+    *count=0; *total=0;
+    for (;;) {
+        uint32_t l=rd_le32(r+2), z=rd_le32(r+10);
+        if((r[25]&2) || r[1] || r[26] || r[27] ||
+           (r[25]&127)!=(first[25]&127) || r[32]!=first[32] ||
+           memcmp(r+33,first+33,r[32]) ||
+           ((r[25]&128) && (!z || z%2048)) ||
+           (uint64_t)l+((uint64_t)z+2047)/2048>UINT32_MAX ||
+           *count>=65536 || UINT64_MAX-*total<z) return -EIO;
+        if(out){if(*count>=out->extent_count)return -EIO;out->extents[*count].lba=l;out->extents[*count].size=z;}
+        ++*count; *total+=z;
+        if(!(r[25]&128))return 0;
+        if(chain_record(d,pos,r)!=1)return -EIO;
+    }
+}
 #ifdef ENABLE_FEATURE
 static void trim_version_semicolon(char *s) {
     size_t n = strlen(s);
@@ -219,29 +256,25 @@ static ssize_t iso_file_read(struct file *f, void *buf, size_t n, uint64_t *ppos
 
     const uint32_t bs = f->f_inode->i_sb ? f->f_inode->i_sb->block_size : 2048;
     uint64_t pos = *ppos;
-    if (pos >= ip->extent_size) return 0; // EOF
-    if (n > (size_t)(ip->extent_size - pos)) n = (size_t)(ip->extent_size - pos);
-
-    uint8_t *dst = (uint8_t*)buf;
-    size_t   copied = 0;
-
-    uint32_t lba = ip->extent_lba + (uint32_t)(pos / bs);
-    uint32_t in_sector = (uint32_t)(pos % bs);
-
-    while (copied < n) {
-        uint8_t sec[2048];
-        if (!iso_read_sector(&ip->fs->iso, lba, sec)) return (copied > 0) ? (ssize_t)copied : -EIO;
-
-        size_t take = bs - in_sector;
-        size_t left = n - copied;
-        if (take > left) take = left;
-
-        memcpy(dst + copied, sec + in_sector, take);
-        copied    += take;
-        pos       += take;
-        lba       += 1;
-        in_sector  = 0;
+    uint64_t total=ip->extent_count?ip->total_size:ip->extent_size;
+    if(pos>=total)return 0;
+    if((uint64_t)n>total-pos)n=(size_t)(total-pos);
+    size_t copied=0;
+    uint64_t off=pos;
+    size_t idx=0, count=ip->extent_count?ip->extent_count:1;
+    while(idx<count && copied<n){
+        uint32_t z=ip->extent_count?ip->extents[idx].size:ip->extent_size;
+        uint32_t base=ip->extent_count?ip->extents[idx].lba:ip->extent_lba;
+        if(off>=z){off-=z;++idx;continue;}
+        if(bs!=2048)return -EIO;
+        size_t take=n-copied;
+        if(take>z-off)take=(size_t)(z-off);
+        if(take>1024u*1024u)take=1024u*1024u;
+        if(!vblk_read_bytes(ip->fs->iso.dev,(uint64_t)base*2048+off,
+                            (uint32_t)take,(uint8_t*)buf+copied))return -EIO;
+        copied+=take;off+=take;pos+=take;
     }
+    if(copied!=n)return -EIO;
 
     *ppos = pos;
     return (ssize_t)copied;
@@ -297,10 +330,23 @@ static int iso_lookup(struct inode *dir, const char *name, struct inode **out) {
 
     const bool is_dir = (flags & 0x02) != 0;
 
+    size_t ec=0; uint64_t total=0, chainpos=0;
+    uint8_t first[256];
+    if(flags&128){
+        uint64_t p=0; int r;
+        while((r=chain_record(dip,&p,first))==1){
+            if(rd_le32(first+2)==lba && rd_le32(first+10)==size && (first[25]&128))break;
+        }
+        if(r!=1)return -EIO;
+        chainpos=p;
+        if(chain_scan(dip,&p,first,NULL,&ec,&total))return -EIO;
+    }
     inode_t *child = (inode_t*)calloc(1, sizeof *child);
-    iso_inode_t *cip = (iso_inode_t*)calloc(1, sizeof *cip);
+    iso_inode_t *cip = (iso_inode_t*)calloc(1, sizeof *cip + ec*sizeof cip->extents[0]);
     if (!child || !cip) { free(child); free(cip); return -ENOMEM; }
 
+    cip->extent_count=ec; cip->total_size=total;
+    if(ec){size_t n;uint64_t z;if(chain_scan(dip,&chainpos,first,cip,&n,&z)||n!=ec||z!=total){free(child);free(cip);return -EIO;}}
     cip->fs          = dip->fs;
     cip->is_dir      = is_dir;
     cip->extent_lba  = lba;
@@ -373,7 +419,7 @@ static int iso_getattr(struct inode *inode, struct g_stat *st) {
     st->st_nlink = inode->i_nlink ? inode->i_nlink : 1;
     st->st_uid   = inode->i_uid;
     st->st_gid   = inode->i_gid;
-    st->st_size  = ip->extent_size;
+    st->st_size  = ip->extent_count ? ip->total_size : ip->extent_size;
 	st->st_mtime = ip->mtime;
     st->st_blksize = inode->i_sb ? inode->i_sb->block_size : 2048;
     return 0;
@@ -540,6 +586,7 @@ static ssize_t iso_dir_getdents64(struct file *dirf, void *buf, size_t bytes)
         if (len == 0) { pos = (uint64_t)(si + 1) * bs; continue; }
         if (so + len > bs) { pos = (uint64_t)(si + 1) * bs; continue; }
 
+        if(len<34 || 33u+rec[32]>len || len>dsz-pos)return -EIO;
         uint8_t  id_len   = rec[32];
         const uint8_t *id = rec + 33;
 
@@ -563,6 +610,8 @@ static ssize_t iso_dir_getdents64(struct file *dirf, void *buf, size_t bytes)
 
         uint8_t dtype = (flags & 0x02) ? VFS_DT_DIR : VFS_DT_REG;
 
+        uint64_t nextpos=pos+len;
+        if(flags&128){size_t n;uint64_t z;if(chain_scan(dip,&nextpos,rec,NULL,&n,&z))return -EIO;}
         // Pack one dirent (aligned to 8 bytes)
         size_t need   = offsetof(vfs_dirent64_t, d_name) + strlen(name) + 1;
         size_t reclen = (need + 7u) & ~7u;
@@ -571,13 +620,13 @@ static ssize_t iso_dir_getdents64(struct file *dirf, void *buf, size_t bytes)
 
         vfs_dirent64_t *de = (vfs_dirent64_t *)((uint8_t*)buf + written);
         de->d_ino    = extent_lba;
-        de->d_off    = (int64_t)(pos + len);   // next file position
+        de->d_off    = (int64_t)nextpos;   // next file position
         de->d_reclen = (uint16_t)reclen;
         de->d_type   = dtype;
         memcpy(de->d_name, name, strlen(name) + 1);
 
         written += reclen;
-        pos     += len;
+        pos      = nextpos;
 
         (void)data_len; // not needed here
     }
